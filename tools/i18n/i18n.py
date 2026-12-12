@@ -340,8 +340,6 @@ def localize_paths(src, fr_url, lang):
         if n in ('href', 'src', 'action', 'srcset', 'poster', 'data-src'):
             if n == 'href' and val.startswith('/'):
                 val = url_for(val, lang)
-            elif n == 'href' and val.startswith(SITE + '/'):
-                val = SITE + url_for(val[len(SITE):], lang)
             elif n == 'srcset':
                 val = ', '.join(fix_rel(p.strip().split(' ')[0]) + (' ' + ' '.join(p.strip().split(' ')[1:]) if len(p.strip().split(' ')) > 1 else '') for p in val.split(','))
             else:
@@ -357,14 +355,15 @@ def localize_paths(src, fr_url, lang):
     src = ''.join(out)
     # url() relatives dans les styles inline
     src = re.sub(r"url\((['\"]?)(?!https?:|data:|/)([^)'\"]+)\1\)", lambda m: f"url({m.group(1)}{fix_rel(m.group(2))}{m.group(1)})", src)
-    # canonical, og:url, JSON-LD : URL absolues de la page
-    src = src.replace(f'"{SITE}{fr_url}', f'"{SITE}{new_url}')
-    for fu, langs in ALL_MAP.items():
-        if fu == '/':
-            continue
-        src = src.replace(f'"{SITE}{fu}', f'"{SITE}{langs[lang]}')
-    src = src.replace(f'"{SITE}/#', f'"{SITE}{ALL_MAP["/"][lang]}#') if fr_url == '/' else src
-    return src
+    # Traduire chaque URL absolue une seule fois. Un préfixe "/" engloberait
+    # aussi les images et les chemins déjà traduits, comme /en/ et /lb/.
+    def absolute_url(match):
+        path = match.group(2)
+        if path == '/#business' or (fr_url != '/' and path == '/'):
+            return match.group(0)  # Références communes à l'entreprise et au site
+        return match.group(1) + SITE + url_for(path, lang)
+
+    return re.sub(r"""(["'])""" + re.escape(SITE) + r"""(/[^"'\s<>]*)""", absolute_url, src)
 
 
 def build(repo, lang):
